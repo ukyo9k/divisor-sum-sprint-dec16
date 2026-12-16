@@ -118,8 +118,27 @@ def factor(n, out):
         for p, e in sub.items():
             out[p] = out.get(p, 0) + 2 * e
         return
+    if n < 4000000:
+        # No prime factor below 2000, so a composite would be at
+        # least 2000^2; anything smaller here is prime.
+        out[n] = out.get(n, 0) + 1
+        return
     if is_prime(n):
         out[n] = out.get(n, 0) + 1
+        return
+    # Cube check (integer Newton, ~1us) before rho: a prime cube
+    # p^3 with p near 2^20 would otherwise take ~sqrt(p) rho steps.
+    x = 1 << ((n.bit_length() + 2) // 3)
+    while True:
+        y = (2 * x + n // (x * x)) // 3
+        if y >= x:
+            break
+        x = y
+    if x * x * x == n:
+        sub = {}
+        factor(x, sub)
+        for p, e in sub.items():
+            out[p] = out.get(p, 0) + 3 * e
         return
     d = pollard(n)
     factor(d, out)
