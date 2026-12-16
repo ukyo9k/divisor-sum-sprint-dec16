@@ -46,16 +46,21 @@ def is_prime(n):
 
 
 def pollard(n):
-    """Return a nontrivial factor of composite n (Brent's rho)."""
-    if n % 2 == 0:
-        return 2
+    """Return a nontrivial factor of composite n (Brent's rho).
+
+    Differences are accumulated into q eight at a time with a single
+    modular reduction, and signed (gcd ignores the sign), which
+    measurably beats a reduction and an abs() per step.  If a whole
+    block collapses to gcd == n, backtrack through it step by step;
+    if that still gives n (the x^2 + c walk cycled modulo both
+    factors at once), retry with the next constant.
+    """
     c = 1
     while True:
         y = 2
         r = 1
         q = 1
         g = 1
-        m = 128
         while g == 1:
             x = y
             for _ in range(r):
@@ -63,17 +68,39 @@ def pollard(n):
             k = 0
             while k < r and g == 1:
                 ys = y
-                for _ in range(min(m, r - k)):
+                steps = r - k
+                if steps > 128:
+                    steps = 128
+                while steps >= 8:
                     y = (y * y + c) % n
-                    q = q * abs(x - y) % n
+                    d1 = x - y
+                    y = (y * y + c) % n
+                    d2 = x - y
+                    y = (y * y + c) % n
+                    d3 = x - y
+                    y = (y * y + c) % n
+                    d4 = x - y
+                    y = (y * y + c) % n
+                    d5 = x - y
+                    y = (y * y + c) % n
+                    d6 = x - y
+                    y = (y * y + c) % n
+                    d7 = x - y
+                    y = (y * y + c) % n
+                    q = q * d1 * d2 * d3 * d4 * d5 * d6 * d7 * (x - y) % n
+                    steps -= 8
+                while steps:
+                    y = (y * y + c) % n
+                    q = q * (x - y) % n
+                    steps -= 1
                 g = gcd(q, n)
-                k += m
+                k += 128
             r <<= 1
         if g == n:
             g = 1
             while g == 1:
                 ys = (ys * ys + c) % n
-                g = gcd(abs(x - ys), n)
+                g = gcd(x - ys, n)
         if g != n:
             return g
         c += 1
