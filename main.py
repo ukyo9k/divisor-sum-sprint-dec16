@@ -1,13 +1,16 @@
 import os
-from math import gcd, isqrt
+from math import gcd, isqrt, prod
 
-# Primes below 1000, sieved once at start.
-_sieve = bytearray(b"\x01") * 1000
+# Primes below 2000, sieved once at start, and their product.  One gcd
+# against the primorial tells whether n has any small prime factor at
+# all, which is far cheaper than trial-dividing by every small prime.
+_sieve = bytearray(b"\x01") * 2000
 _sieve[0:2] = b"\x00\x00"
-for _i in range(2, 32):
+for _i in range(2, 45):
     if _sieve[_i]:
         _sieve[_i * _i :: _i] = b"\x00" * len(_sieve[_i * _i :: _i])
-SMALL = [i for i in range(1000) if _sieve[i]]
+SMALL = [i for i in range(2000) if _sieve[i]]
+PRIMORIAL = prod(SMALL)
 del _sieve, _i
 
 # Deterministic Miller-Rabin bases for every n < 2^64.
@@ -15,13 +18,14 @@ BASES = (2, 325, 9375, 28178, 450775, 9780504, 1795265022)
 
 
 def is_prime(n):
+    # Callers guarantee n has no prime factor below 2000 (sigma strips
+    # them, and every factor of the remainder inherits that), so this
+    # is Miller-Rabin only.  The seven bases decide every n < 2^64,
+    # including the strong pseudoprimes to small prime bases.
     if n < 2:
         return False
-    for p in SMALL:
-        if p * p > n:
-            return True
-        if n % p == 0:
-            return n == p
+    if n % 2 == 0:
+        return n == 2
     d = n - 1
     s = (d & -d).bit_length() - 1
     d >>= s
@@ -78,15 +82,17 @@ def pollard(n):
 def factor(n, out):
     if n == 1:
         return
-    if is_prime(n):
-        out[n] = out.get(n, 0) + 1
-        return
+    # Exact square check first: a prime square near 2^62 would
+    # otherwise cost a full Pollard rho run to split.
     r = isqrt(n)
     if r * r == n:
         sub = {}
         factor(r, sub)
         for p, e in sub.items():
             out[p] = out.get(p, 0) + 2 * e
+        return
+    if is_prime(n):
+        out[n] = out.get(n, 0) + 1
         return
     d = pollard(n)
     factor(d, out)
@@ -95,23 +101,35 @@ def factor(n, out):
 
 def sigma(n):
     fac = {}
-    # Strip small factors first.
-    for p in SMALL:
-        if p * p > n:
-            break
-        if n % p == 0:
-            e = 0
-            while n % p == 0:
-                n //= p
-                e += 1
-            fac[p] = e
-            if n == 1:
+    # Strip small factors.  gcd(n, primorial) is the product of the
+    # distinct small primes dividing n; factoring that (usually tiny)
+    # number names them without trial-dividing n by all 303 primes.
+    g = gcd(n, PRIMORIAL)
+    if g > 1:
+        for p in SMALL:
+            if p * p > g:
                 break
+            if g % p == 0:
+                e = 0
+                while n % p == 0:
+                    n //= p
+                    e += 1
+                fac[p] = e
+                while g % p == 0:
+                    g //= p
+                if g == 1:
+                    break
+        if g > 1:  # what is left of g is itself prime
+            e = 0
+            while n % g == 0:
+                n //= g
+                e += 1
+            fac[g] = e
     if n > 1:
         factor(n, fac)
     total = 1
     for p, e in fac.items():
-        total *= (pow(p, e + 1) - 1) // (p - 1)
+        total *= p + 1 if e == 1 else (pow(p, e + 1) - 1) // (p - 1)
     return total
 
 
